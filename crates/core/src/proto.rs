@@ -102,6 +102,10 @@ pub struct RemoteCmd {
     pub x: i32,
     #[serde(default)]
     pub y: i32,
+    /// Where the laser dot is, in ten-thousandths of the screen's width and height.
+    /// An older device does not know it and goes by `x` and `y`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[i32; 2]>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]

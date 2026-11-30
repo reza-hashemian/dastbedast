@@ -215,5 +215,14 @@ button.nm.open:hover{color:var(--accent);text-decoration:underline}
 .rk.warn{color:var(--danger)}
 .rk[data-armed]{background:var(--danger);border-color:var(--danger);color:#fff}
 .rshot{display:block;width:100%;max-height:32vh;object-fit:contain;border-radius:10px;border:1px solid var(--line);background:#000}
+.remote,.remote *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.pad.laser{position:relative;min-height:0;aspect-ratio:16/9;width:100%;padding:0;overflow:hidden;direction:ltr}
+#rdot{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#e33;opacity:.35;pointer-events:none}
+.pad.laser.on #rdot{opacity:1;box-shadow:0 0 12px 4px rgb(230 50 50 / .45)}
+.turns{margin:0;padding-inline-start:20px;font-size:.82rem;color:var(--muted);line-height:1.9}
 .pad.laser.on{border-color:#e33;box-shadow:inset 0 0 0 2px rgb(230 50 50 / .35)}
 .remote .seg button{padding:3px 2px;font-size:.78rem}
+
+/* parts of a dialog that are swapped as a whole */
+.sub{display:flex;flex-direction:column;gap:10px}
+.sub[hidden]{display:none}

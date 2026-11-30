@@ -56,11 +56,14 @@ impl Core {
                 json!({
                     "id": p.id, "name": p.name, "kind": p.kind,
                     "online": link.is_some(),
-                    "addr": link.map(|l| l.addr.to_string()),
+                    "addr": link.map(|l| l.route.to_string()),
+                    "link": link.map(|l| if matches!(l.route, crate::Route::Bt(_)) { "bt" } else { "net" }),
+                    "via": if p.via == "bt" { "bt" } else { "net" },
+                    "bt": p.bt,
                     "mode": p.accept_mode,
                     "addrs": p.addrs,
                     // Reachable on this network or through a static address.
-                    "here": link.is_some() || p.addrs.iter().any(|a| a.net.is_none() || a.net == net_id),
+                    "here": link.is_some() || p.via == "bt" || p.addrs.iter().any(|a| a.net.is_none() || a.net == net_id),
                 })
             })
             .collect();
@@ -106,6 +109,7 @@ impl Core {
         json!({
             "me": { "id": self.id, "name": cfg.name, "kind": crate::model::device_kind(), "port": self.port, "config_port": cfg.port,
                     "ip": rt.net.as_ref().map(|n| n.local_ip.to_string()), "remote": crate::remote::supported(), "clip": self.has_clipboard() },
+            "bt": self.bt_snapshot(cfg.bt_on),
             "network": rt.net.as_ref().map(|n| json!({
                 "id": n.id, "saved": saved.is_some(), "name": saved.map(|s| s.name.clone()),
                 "mode": saved.and_then(|s| s.accept_mode.clone()),
@@ -309,6 +313,19 @@ impl Core {
                 let addr = self.rt.lock().unwrap().nearby.get(&id).map(|n| n.addr).ok_or_else(|| anyhow!(tr!("این دستگاه دیگر دیده نمی‌شود", "This device is no longer visible")))?;
                 self.pair_addr(&addr.ip().to_string(), addr.port(), false).await?;
             }
+            "pair_bt" => self.pair_bt(&text(&args, "mac")?).await?,
+            "bt_start" => self.bt_start().await?,
+            "bt_stop" => self.bt_stop(),
+            "bt_devices" => return Ok(json!(self.bt_devices().await?)),
+            "bt_bridge" => return self.bt_bridge().await,
+            "bt_bridged" => self.bt_bridged(port(&args, "port")?).await?,
+            "set_peer_via" => {
+                let via = text(&args, "via")?;
+                if !matches!(via.as_str(), "net" | "bt") {
+                    bail!(tr!("حالت نامعتبر است", "Not a valid mode"));
+                }
+                self.set_peer_via(&text(&args, "id")?, &via, args.get("mac").and_then(Value::as_str).map(str::to_string)).await?
+            }
             "pair_decide" => {
                 let (id, ok) = (text(&args, "id")?, flag(&args, "ok"));
                 if let Some(tx) = self.rt.lock().unwrap().pair_prompts.get_mut(&id).and_then(|p| p.tx.take()) {
@@ -396,7 +413,7 @@ impl Core {
             // ---- remote control of another device
             "remote" => {
                 let num = |k: &str| args.get(k).and_then(Value::as_i64).unwrap_or(0).clamp(-10_000, 10_000) as i32;
-                let cmd = crate::proto::RemoteCmd { act: text(&args, "act")?, x: num("x"), y: num("y") };
+                let cmd = crate::proto::RemoteCmd { act: text(&args, "act")?, x: num("x"), y: num("y"), at: serde_json::from_value(args["at"].clone()).ok() };
                 self.remote_send(&text(&args, "peer")?, cmd).await?;
             }
             "remote_shot" => return self.shot_take(&text(&args, "peer")?).await,

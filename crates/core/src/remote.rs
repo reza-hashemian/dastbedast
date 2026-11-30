@@ -84,7 +84,7 @@ impl Core {
         match cmd.act.as_str() {
             // The red dot is drawn by the shell, in a window above everything else.
             "laser" | "laser_off" => {
-                self.emit(json!({ "type": "laser", "on": cmd.act == "laser", "x": cmd.x.clamp(-400, 400), "y": cmd.y.clamp(-400, 400) }))
+                self.emit(json!({ "type": "laser", "on": cmd.act == "laser", "x": cmd.x.clamp(-400, 400), "y": cmd.y.clamp(-400, 400), "at": cmd.at.map(|a| a.map(|v| v.clamp(0, 10_000))) }))
             }
             "lock" | "screen_off" | "sleep" => {
                 let core = self.clone();

@@ -1,6 +1,6 @@
 [package]
 name = "dbd-core"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 
 [dependencies]
@@ -19,12 +19,20 @@ rand = "0.8"
 dirs = "5"
 socket2 = { version = "0.5", features = ["all"] }
 hex = "0.4"
+yamux = "0.14"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 [features]
 # Lets paired phones press keys on this computer (slides, music, the pointer).
 # On Linux it links libxkbcommon, so the headless daemon and the tests leave it out.
 remote = ["dep:enigo", "dep:jpeg-encoder", "dep:base64", "dep:x11rb", "dep:windows-sys", "dep:core-graphics"]
+
+# Reaching devices over Bluetooth. Linux talks to BlueZ over D-Bus and Windows to Winsock; on Android the
+# shell carries the bytes. macOS has no implementation yet.
+bluetooth = ["dep:zbus", "dep:windows-sys", "windows-sys?/Win32_Devices_Bluetooth", "windows-sys?/Win32_Networking_WinSock", "windows-sys?/Win32_System_Com"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["tokio"], optional = true }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 enigo = { version = "0.6", optional = true }

@@ -5,6 +5,7 @@
 
 mod api;
 mod board;
+pub mod bt;
 mod discovery;
 mod guest;
 mod i18n;
@@ -38,7 +39,28 @@ use model::{Config, Network, Peer, PeerAddr};
 pub use transfer::adopt_file;
 use proto::{read_msg, write_msg, Info, LinkMsg, PairMsg, Req, Resp};
 
-pub type Stream = tokio_rustls::TlsStream<TcpStream>;
+/// What a connection runs on: TCP, or a stream inside a Bluetooth connection.
+pub trait Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> Io for T {}
+
+pub type Stream = tokio_rustls::TlsStream<Box<dyn Io>>;
+
+/// Where the device on the other end of a connection is.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Route {
+    Net(SocketAddr),
+    /// Its Bluetooth address.
+    Bt(String),
+}
+
+impl std::fmt::Display for Route {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Route::Net(a) => a.fmt(f),
+            Route::Bt(m) => m.fmt(f),
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Options {
@@ -55,7 +77,7 @@ pub(crate) struct LinkHandle {
     tx: mpsc::UnboundedSender<LinkMsg>,
     /// We dialed the peer, so its address is known to be reachable from here.
     outbound: bool,
-    addr: SocketAddr,
+    route: Route,
 }
 
 pub(crate) struct NearbyDev {
@@ -142,6 +164,7 @@ pub struct Inner {
     clipboard: Mutex<Option<Arc<dyn Clipboard>>>,
     /// When each device last looked at this screen, so the user is told without being flooded.
     watched: Mutex<HashMap<String, Instant>>,
+    bt: bt::State,
 }
 
 /// The system clipboard. The core cannot reach it on every platform by itself (a phone's is
@@ -193,10 +216,21 @@ fn sas_code(initiator: &str, responder: &str, nonce_a: &str, nonce_b: &str) -> S
     format!("{n:06}")
 }
 
+/// How the device being paired with was reached.
+pub(crate) enum PairAt {
+    Net { host: String, port: u16, anywhere: bool },
+    Bt(String),
+}
+
 struct Candidate {
-    host: String,
-    port: u16,
+    at: At,
     discovered: bool,
+}
+
+#[derive(PartialEq)]
+enum At {
+    Net(String, u16),
+    Bt(String),
 }
 
 impl Core {
@@ -237,7 +271,11 @@ impl Core {
             remote: Default::default(),
             clipboard: Mutex::new(None),
             watched: Mutex::new(HashMap::new()),
+            bt: Default::default(),
         }));
+        if let Some(b) = bt::system() {
+            core.set_bluetooth(b);
+        }
         core.rt.lock().unwrap().net = netid::detect();
         core.sweep_partials();
 
@@ -253,6 +291,16 @@ impl Core {
             if let Err(e) = core.guest_start().await {
                 eprintln!("browser link not started: {e:#}");
             }
+        }
+        // A phone's Bluetooth is started by its shell.
+        if core.cfg.lock().unwrap().bt_on && !cfg!(target_os = "android") {
+            let c = core.clone();
+            tokio::spawn(async move {
+                // The computer may have just started and its Bluetooth may not be up yet.
+                while c.cfg.lock().unwrap().bt_on && c.bt_start().await.is_err() {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                }
+            });
         }
         if opts.discovery {
             if let Err(e) = discovery::spawn(core.clone()) {
@@ -332,9 +380,18 @@ impl Core {
         let addr = *addrs.first().ok_or_else(|| anyhow!(tr!("آدرس پیدا نشد", "Address not found")))?;
         let tcp = timeout(Duration::from_secs(3), TcpStream::connect(addr)).await??;
         tcp.set_nodelay(true).ok();
-        let stream: Stream = timeout(Duration::from_secs(8), self.tls.connector.connect(tls::server_name(), tcp)).await??.into();
+        let io: Box<dyn Io> = Box::new(tcp);
+        let stream: Stream = timeout(Duration::from_secs(8), self.tls.connector.connect(tls::server_name(), io)).await??.into();
         let pid = tls::peer_id(&stream)?;
         Ok((stream, pid, addr))
+    }
+
+    /// A connection to where a device already was; the caller checks that it is still that device.
+    async fn dial_route(&self, route: &Route) -> Result<(Stream, String)> {
+        match route {
+            Route::Net(addr) => self.dial(&addr.ip().to_string(), addr.port()).await.map(|(s, id, _)| (s, id)),
+            Route::Bt(mac) => self.dial_bt(mac).await,
+        }
     }
 
     async fn accept_loop(&self, listener: TcpListener) {
@@ -345,28 +402,37 @@ impl Core {
             };
             let c = self.clone();
             tokio::spawn(async move {
-                let _ = c.handle_conn(tcp, addr).await;
+                tcp.set_nodelay(true).ok();
+                let _ = c.handle_conn(Box::new(tcp), Route::Net(addr)).await;
             });
         }
     }
 
-    async fn handle_conn(&self, tcp: TcpStream, addr: SocketAddr) -> Result<()> {
-        tcp.set_nodelay(true).ok();
-        let mut stream: Stream = timeout(Duration::from_secs(10), self.tls.acceptor.accept(tcp)).await??.into();
+    async fn handle_conn(&self, io: Box<dyn Io>, route: Route) -> Result<()> {
+        let mut stream: Stream = timeout(Duration::from_secs(10), self.tls.acceptor.accept(io)).await??.into();
         let pid = tls::peer_id(&stream)?;
         let req: Req = timeout(Duration::from_secs(10), read_msg(&mut stream)).await??;
         let paired = self.is_paired(&pid);
         let deny = Resp::Err { msg: "not_paired".into() };
         match req {
             Req::Hello { .. } => write_msg(&mut stream, &Resp::Hello { info: self.info(), paired }).await?,
-            Req::Pair { info, commit } => self.pair_respond(stream, pid, addr, info, commit).await?,
+            Req::Pair { info, commit } => self.pair_respond(stream, pid, route, info, commit).await?,
             Req::Link { info } => {
                 if !paired {
                     return write_msg(&mut stream, &deny).await;
                 }
+                let route = match route {
+                    // The user wants this device over Bluetooth only.
+                    Route::Net(_) if self.via_bt(&pid) => return write_msg(&mut stream, &Resp::Err { msg: "via_bt".into() }).await,
+                    Route::Net(addr) => Route::Net(SocketAddr::new(addr.ip(), info.port)),
+                    Route::Bt(mac) => {
+                        self.remember_bt(&pid, &mac);
+                        Route::Bt(mac)
+                    }
+                };
                 self.refresh_peer(&pid, &info);
                 write_msg(&mut stream, &Resp::Ok).await?;
-                self.run_link(stream, pid, false, SocketAddr::new(addr.ip(), info.port)).await;
+                self.run_link(stream, pid, false, route).await;
             }
             Req::Callback { token } => {
                 let waiter = {
@@ -432,16 +498,17 @@ impl Core {
 
     /// A fresh connection to a paired, online peer, whichever side is able to dial.
     pub(crate) async fn open_stream(&self, pid: &str) -> Result<Stream> {
-        let (out_addr, in_tx) = {
+        let (out_route, in_tx) = {
             let rt = self.rt.lock().unwrap();
             let links = rt.links.get(pid);
             (
-                links.and_then(|v| v.iter().find(|l| l.outbound)).map(|l| l.addr),
+                // Over Bluetooth either side can open a stream, whoever made the connection.
+                links.and_then(|v| v.iter().find(|l| l.outbound || matches!(l.route, Route::Bt(_)))).map(|l| l.route.clone()),
                 links.and_then(|v| v.first()).map(|l| l.tx.clone()),
             )
         };
-        if let Some(addr) = out_addr {
-            let (stream, id, _) = self.dial(&addr.ip().to_string(), addr.port()).await?;
+        if let Some(route) = out_route {
+            let (stream, id) = self.dial_route(&route).await?;
             if id != pid {
                 bail!(tr!("دستگاه دیگری روی این آدرس جواب داد", "A different device answered at this address"));
             }
@@ -475,18 +542,23 @@ impl Core {
     // ---------------------------------------------------------------- links (presence)
 
     fn candidates(&self, peer: &Peer) -> Vec<Candidate> {
+        if peer.via == "bt" {
+            let mac = peer.bt.as_ref().filter(|_| self.bt_active());
+            return mac.map(|m| Candidate { at: At::Bt(m.clone()), discovered: false }).into_iter().collect();
+        }
         let net = self.saved_net_id();
-        let mut out = vec![];
+        let mut out: Vec<Candidate> = vec![];
         if net.is_some() {
             if let Some(n) = self.rt.lock().unwrap().nearby.get(&peer.id) {
                 if n.seen.elapsed() < n.ttl {
-                    out.push(Candidate { host: n.addr.ip().to_string(), port: n.addr.port(), discovered: true });
+                    out.push(Candidate { at: At::Net(n.addr.ip().to_string(), n.addr.port()), discovered: true });
                 }
             }
         }
         for a in &peer.addrs {
-            if (a.net.is_none() || a.net == net) && !out.iter().any(|c| c.host == a.host && c.port == a.port) {
-                out.push(Candidate { host: a.host.clone(), port: a.port, discovered: false });
+            let at = At::Net(a.host.clone(), a.port);
+            if (a.net.is_none() || a.net == net) && !out.iter().any(|c| c.at == at) {
+                out.push(Candidate { at, discovered: false });
             }
         }
         out
@@ -512,7 +584,12 @@ impl Core {
 
     async fn try_link(&self, peer: Peer, cands: Vec<Candidate>) {
         for cand in cands {
-            let Ok((mut stream, pid, addr)) = self.dial(&cand.host, cand.port).await else { continue };
+            let dialed = match &cand.at {
+                At::Net(host, port) => self.dial(host, *port).await.map(|(s, id, addr)| (s, id, Route::Net(addr))),
+                At::Bt(mac) if !self.bt_may_try(mac) => continue,
+                At::Bt(mac) => self.dial_bt(mac).await.map(|(s, id)| (s, id, Route::Bt(mac.clone()))),
+            };
+            let Ok((mut stream, pid, route)) = dialed else { continue };
             if pid != peer.id || write_msg(&mut stream, &Req::Link { info: self.info() }).await.is_err() {
                 continue;
             }
@@ -520,11 +597,15 @@ impl Core {
                 Ok(Ok(Resp::Ok)) => {}
                 _ => continue,
             }
-            if cand.discovered {
-                self.remember_addr(&peer.id, &cand.host, cand.port);
+            if let (true, At::Net(host, port)) = (cand.discovered, &cand.at) {
+                self.remember_addr(&peer.id, host, *port);
             }
             self.rt.lock().unwrap().dialing.remove(&peer.id);
-            self.run_link(stream, pid, true, addr).await;
+            // The user may have switched this device to another kind of connection while this one was being made.
+            if matches!(route, Route::Net(_)) && self.via_bt(&pid) {
+                return;
+            }
+            self.run_link(stream, pid, true, route).await;
             return;
         }
         self.rt.lock().unwrap().dialing.remove(&peer.id);
@@ -544,6 +625,39 @@ impl Core {
         cfg.save(&self.dir);
     }
 
+    /// The user chose Bluetooth for this device.
+    fn via_bt(&self, pid: &str) -> bool {
+        self.cfg.lock().unwrap().peers.iter().any(|p| p.id == pid && p.via == "bt")
+    }
+
+    /// Stores a device's Bluetooth address, so the user can choose Bluetooth for it with one press.
+    fn remember_bt(&self, pid: &str, mac: &str) {
+        let mut cfg = self.cfg.lock().unwrap();
+        if let Some(p) = cfg.peers.iter_mut().find(|p| p.id == pid && p.bt.as_deref() != Some(mac)) {
+            p.bt = Some(mac.to_string());
+            cfg.save(&self.dir);
+        }
+    }
+
+    /// Ends the links `which` picks, on both sides.
+    pub(crate) fn drop_links(&self, which: impl Fn(&str, &Route) -> bool) {
+        let mut rt = self.rt.lock().unwrap();
+        for (pid, links) in rt.links.iter_mut() {
+            links.retain(|l| {
+                let out = which(pid, &l.route);
+                if out {
+                    let _ = l.tx.send(LinkMsg::Bye);
+                }
+                !out
+            });
+        }
+        let gone: Vec<String> = rt.links.iter().filter(|(_, v)| v.is_empty()).map(|(k, _)| k.clone()).collect();
+        for pid in gone {
+            rt.links.remove(&pid);
+            rt.board_have.remove(&pid);
+        }
+    }
+
     fn refresh_peer(&self, pid: &str, info: &Info) {
         let mut cfg = self.cfg.lock().unwrap();
         if let Some(p) = cfg.peers.iter_mut().find(|p| p.id == pid) {
@@ -555,7 +669,7 @@ impl Core {
         }
     }
 
-    async fn run_link(&self, stream: Stream, pid: String, outbound: bool, addr: SocketAddr) {
+    async fn run_link(&self, stream: Stream, pid: String, outbound: bool, route: Route) {
         let (mut r, mut w) = tokio::io::split(stream);
         let (tx, mut rx) = mpsc::unbounded_channel::<LinkMsg>();
         // Both sides open with their board, so whatever changed while they were apart is exchanged.
@@ -564,7 +678,7 @@ impl Core {
             let mut rt = self.rt.lock().unwrap();
             rt.next_lid += 1;
             let lid = rt.next_lid;
-            rt.links.entry(pid.clone()).or_default().push(LinkHandle { lid, tx, outbound, addr });
+            rt.links.entry(pid.clone()).or_default().push(LinkHandle { lid, tx, outbound, route: route.clone() });
             lid
         };
         self.changed();
@@ -589,9 +703,9 @@ impl Core {
             match timeout(Duration::from_secs(16), read_msg::<_, LinkMsg>(&mut r)).await {
                 Ok(Ok(LinkMsg::Ping)) => {}
                 Ok(Ok(LinkMsg::CallMe { token })) if outbound => {
-                    let (c, pid) = (self.clone(), pid.clone());
+                    let (c, pid, route) = (self.clone(), pid.clone(), route.clone());
                     tokio::spawn(async move {
-                        let _ = c.call_back(pid, addr, token).await;
+                        let _ = c.call_back(pid, route, token).await;
                     });
                 }
                 Ok(Ok(LinkMsg::CallMe { .. })) => {}
@@ -619,8 +733,8 @@ impl Core {
     }
 
     /// The peer asked us to connect because it cannot dial us; it then speaks first on that connection.
-    async fn call_back(&self, pid: String, addr: SocketAddr, token: String) -> Result<()> {
-        let (mut stream, id, _) = self.dial(&addr.ip().to_string(), addr.port()).await?;
+    async fn call_back(&self, pid: String, route: Route, token: String) -> Result<()> {
+        let (mut stream, id) = self.dial_route(&route).await?;
         if id != pid {
             bail!("unexpected device");
         }
@@ -684,7 +798,11 @@ impl Core {
     /// `anywhere` marks the address as static: it is then tried from every network.
     pub async fn pair_addr(&self, host: &str, port: u16, anywhere: bool) -> Result<()> {
         let host = host.trim().to_string();
-        let (mut stream, pid, _) = self.dial(&host, port).await.map_err(|_| anyhow!(tr!("به {}:{} وصل نشد", "Could not connect to {}:{}", host, port)))?;
+        let (stream, pid, _) = self.dial(&host, port).await.map_err(|_| anyhow!(tr!("به {}:{} وصل نشد", "Could not connect to {}:{}", host, port)))?;
+        self.pair_start(stream, pid, PairAt::Net { host, port, anywhere }).await
+    }
+
+    pub(crate) async fn pair_start(&self, mut stream: Stream, pid: String, at: PairAt) -> Result<()> {
         if pid == self.id {
             bail!(tr!("این آدرسِ همین دستگاه است", "That is this device's own address"));
         }
@@ -701,15 +819,27 @@ impl Core {
         let c = self.clone();
         tokio::spawn(async move {
             if c.pair_confirm(stream, &info, sas, true).await {
-                let net = if anywhere { None } else { c.ensure_network() };
-                let addr = (anywhere || net.is_some()).then_some(PeerAddr { host, port, net });
-                c.add_peer(&pid, &info, addr);
+                match at {
+                    PairAt::Net { host, port, anywhere } => {
+                        let net = if anywhere { None } else { c.ensure_network() };
+                        let addr = (anywhere || net.is_some()).then_some(PeerAddr { host, port, net });
+                        c.add_peer(&pid, &info, addr);
+                    }
+                    // Pairing this way is choosing Bluetooth; it can be changed in the device's settings.
+                    PairAt::Bt(mac) => {
+                        c.add_peer(&pid, &info, None);
+                        c.remember_bt(&pid, &mac);
+                        if let Err(e) = c.set_peer_via(&pid, "bt", Some(mac)).await {
+                            c.toast("warn", e.to_string());
+                        }
+                    }
+                }
             }
         });
         Ok(())
     }
 
-    async fn pair_respond(&self, mut stream: Stream, pid: String, addr: SocketAddr, info: Info, commit: String) -> Result<()> {
+    async fn pair_respond(&self, mut stream: Stream, pid: String, route: Route, info: Info, commit: String) -> Result<()> {
         if !self.pairing_open() || pid == self.id {
             return write_msg(&mut stream, &Resp::Err { msg: "pairing_closed".into() }).await;
         }
@@ -724,7 +854,14 @@ impl Core {
         }
         let sas = sas_code(&pid, &self.id, &nonce_a, &nonce_b);
         if self.pair_confirm(stream, &info, sas, false).await {
-            let ip = addr.ip();
+            let ip = match route {
+                Route::Net(addr) => addr.ip(),
+                Route::Bt(mac) => {
+                    self.add_peer(&pid, &info, None);
+                    self.remember_bt(&pid, &mac);
+                    return Ok(());
+                }
+            };
             let local = match ip {
                 std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
                 std::net::IpAddr::V6(v6) => v6.is_loopback(),
@@ -800,6 +937,8 @@ impl Core {
                     name: info.name.clone(),
                     kind: info.kind.clone(),
                     accept_mode: None,
+                    via: String::new(),
+                    bt: None,
                     addrs: addr.into_iter().collect(),
                     paired_at: now(),
                 });

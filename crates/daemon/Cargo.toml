@@ -1,10 +1,10 @@
 [package]
 name = "dbd"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 
 [dependencies]
-dbd-core = { path = "../core" }
+dbd-core = { path = "../core", features = ["bluetooth"] }
 tokio.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

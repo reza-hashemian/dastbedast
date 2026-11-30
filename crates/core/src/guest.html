@@ -74,6 +74,7 @@ ul li>div{min-width:0;display:flex;flex-direction:column}
 .rk.go.on{filter:brightness(.88)}
 .pad{min-height:min(40vh,300px);border:1.5px dashed var(--line);border-radius:12px;background:var(--bg);touch-action:none;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--muted);font-size:.84rem;-webkit-user-select:none;user-select:none}
 .pad.on{border-color:var(--accent);border-style:solid}
+#remote,#remote *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .pad.laser.on{border-color:#e33}
 .rk.low{min-height:min(16vh,130px)}
 .rk.warn{color:var(--bad)}
@@ -370,6 +371,7 @@ function drawRemote(){
   ['pointerup','pointercancel','pointerleave'].forEach(function(n){ body.addEventListener(n, stop) });
   body.addEventListener('click', function(e){ var b=e.target.closest('[data-rk]'); if(b&&e.detail===0) rsend(b.getAttribute('data-rk')) });
 })();
+['contextmenu','selectstart'].forEach(function(n){ $('remote').addEventListener(n, function(e){ e.preventDefault() }) });
 function laserPad(pad){
   var last=null;
   pad.addEventListener('pointerdown', function(e){ e.preventDefault(); pad.setPointerCapture(e.pointerId); last={x:e.clientX,y:e.clientY,id:e.pointerId}; pad.classList.add('on'); rsend('laser',0,0) });

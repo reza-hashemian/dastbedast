@@ -1,6 +1,7 @@
 package app.dastbedast
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -33,6 +34,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val PHOTO_REQUEST = 4711
+private const val BT_ON_REQUEST = 4712
+private const val BT_ALLOW_REQUEST = 4713
 
 class MainActivity : TauriActivity() {
   private var multicast: WifiManager.MulticastLock? = null
@@ -157,12 +160,57 @@ class MainActivity : TauriActivity() {
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     @Suppress("DEPRECATION")
     super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == BT_ON_REQUEST) btGo(false)
     if (requestCode != PHOTO_REQUEST) return
     val file = photo
     photo = null
     if (resultCode != RESULT_OK || file == null || !file.exists() || file.length() == 0L) return
     val js = "window.dbdPhoto && window.dbdPhoto(" + JSONObject.quote(photoFor) + ", " + JSONObject.quote(file.absolutePath) + ")"
     web?.let { it.post { it.evaluateJavascript(js, null) } }
+  }
+
+  /** What the core gave for the Bluetooth bridge, kept while the user is being asked. */
+  private var btPort = 0
+  private var btToken = ""
+  private var btService = ""
+
+  /** Starts Bluetooth, asking (when [ask] is set) for the permission and for the radio to be switched on where needed. The page hears from [btTell]. */
+  fun btStart(port: Int, token: String, service: String, ask: Boolean) {
+    runOnUiThread {
+      btPort = port
+      btToken = token
+      btService = service
+      btGo(ask)
+    }
+  }
+
+  private fun btGo(ask: Boolean) {
+    try {
+      val radio = Bt.adapter(this) ?: return btTell("none", 0)
+      if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+        if (ask) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), BT_ALLOW_REQUEST) else btTell("denied", 0)
+        return
+      }
+      if (!radio.isEnabled) {
+        @Suppress("DEPRECATION")
+        if (ask) startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), BT_ON_REQUEST) else btTell("off", 0)
+        return
+      }
+      btTell("", Bt.start(this, btPort, btToken, btService))
+    } catch (e: Exception) {
+      btTell("failed", 0)
+    }
+  }
+
+  private fun btTell(err: String, port: Int) {
+    web?.let { it.post { it.evaluateJavascript("window.dbdBt && window.dbdBt('$err', $port)", null) } }
+  }
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode != BT_ALLOW_REQUEST) return
+    // Allowed: go on, and ask for the radio if it is off. Refused: say so instead of asking again.
+    btGo(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -206,6 +254,24 @@ class Bridge(private val activity: MainActivity) {
   /** Takes a photo with the camera app and sends it to the paired device [peer]. */
   @JavascriptInterface
   fun takePhoto(peer: String) = activity.takePhoto(peer)
+
+  /** Starts Bluetooth for the core; the answer comes to `window.dbdBt(error, port)`. */
+  @JavascriptInterface
+  fun btStart(port: Int, token: String, service: String, ask: Boolean) = activity.btStart(port, token, service, ask)
+
+  @JavascriptInterface
+  fun btStop() = Bt.stop()
+
+  /** The phone's own Bluetooth settings, where devices are paired with it. */
+  @JavascriptInterface
+  fun btSettings() {
+    activity.runOnUiThread {
+      try {
+        activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+      } catch (e: Exception) {
+      }
+    }
+  }
 
   @JavascriptInterface
   fun askAllFiles() {

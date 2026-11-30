@@ -83,10 +83,36 @@
     rt_media: ['موسیقی', 'Music'],
     rt_pointer: ['ماوس', 'Pointer'],
     rt_laser: ['لیزر', 'Laser'],
+    conn_type: ['نوع اتصال', 'Connection type'],
+    via_net: ['شبکه', 'Network'],
+    via_bt: ['بلوتوث', 'Bluetooth'],
+    bt_state: ['از راه بلوتوث', 'over Bluetooth'],
+    bt_turn_on: ['روشن‌کردن بلوتوث در برنامه', 'Turn on Bluetooth in the app'],
+    bt_turn_off: ['خاموش‌کردن بلوتوث در برنامه', 'Turn off Bluetooth in the app'],
+    bt_starting: ['در حال روشن‌کردن…', 'Turning on…'],
+    bt_connecting: ['در حال اتصال…', 'Connecting…'],
+    bt_steps: [['دو دستگاه را در تنظیمات بلوتوث خود سیستم با هم جفت کن.', 'برنامه را روی هر دو باز کن و بلوتوث را داخل برنامهٔ هر دو روشن کن.', 'روی دستگاه دیگر هم «اتصال جدید» را باز بگذار، بعد از فهرست زیر انتخابش کن.'],
+      ['Pair the two devices in the Bluetooth settings of the system.', 'Open the app on both and turn Bluetooth on in both.', 'Keep “New connection” open on the other device too, then choose it below.']],
+    bt_peer_hint: ['بلوتوث باید داخل برنامهٔ هر دو دستگاه روشن باشد. سرعت بلوتوث خیلی کمتر از شبکه است؛ برای کنترل، کلیپ‌بورد و فایل‌های کوچک خوب است.',
+      'Bluetooth must be on in the app of both devices. It is much slower than a network; good for the remote, the clipboard and small files.'],
+    bt_choose: ['این دستگاه در فهرست بلوتوث سیستم کدام است؟', 'Which device in the system’s Bluetooth list is this?'],
+    bt_none: ['هیچ دستگاهی در بلوتوث سیستم جفت نشده است.', 'No device is paired in the system’s Bluetooth.'],
+    bt_list: ['نوسازی فهرست', 'Refresh the list'],
+    bt_settings: ['تنظیمات بلوتوث گوشی', 'Phone’s Bluetooth settings'],
+    bt_unsupported: ['بلوتوث روی این دستگاه پشتیبانی نمی‌شود (فعلاً ویندوز، لینوکس و اندروید).', 'Bluetooth is not supported on this device (Windows, Linux and Android for now).'],
+    bt_err_none: ['این گوشی بلوتوث ندارد', 'This phone has no Bluetooth'],
+    bt_err_off: ['بلوتوث گوشی خاموش است', 'The phone’s Bluetooth is off'],
+    bt_err_denied: ['اجازهٔ بلوتوث داده نشد', 'Bluetooth permission was not given'],
+    bt_err_failed: ['بلوتوث گوشی روشن نشد', 'The phone’s Bluetooth did not start'],
     rt_system: ['سیستم', 'System'],
-    r_laser: ['انگشتت را روی این صفحه نگه دار و گوشی را به سمت پرده بچرخان تا نقطهٔ قرمز روی آن دستگاه حرکت کند. کشیدن انگشت هم نقطه را جابه‌جا می‌کند.',
-      'Hold your finger here and turn the phone towards the screen to move the red dot on that device. Dragging your finger moves it too.'],
-    r_laser_drag: ['انگشتت را روی این صفحه بکش تا نقطهٔ قرمز روی آن دستگاه حرکت کند.', 'Drag your finger here to move the red dot on that device.'],
+    r_laser: ['گوشی را مثل لیزر در دست بگیر، لبهٔ بالایش رو به پرده. انگشتت را روی کادر نگه دار و گوشی را بچرخان؛ کشیدن انگشت هم نقطه را جابه‌جا می‌کند.',
+      'Hold the phone like a laser, its top edge towards the screen. Keep a finger on the box and turn the phone; dragging your finger moves the dot too.'],
+    r_turn_x: ['چرخاندن گوشی به چپ و راست: نقطه به چپ و راست می‌رود', 'Turn the phone left or right: the dot goes left or right'],
+    r_turn_y: ['بالا و پایین بردن لبهٔ بالای گوشی: نقطه بالا و پایین می‌رود', 'Raise or lower the top edge: the dot goes up or down'],
+    r_turn_c: ['انگشت را بردار و دوباره بگذار: نقطه به وسط برمی‌گردد', 'Lift your finger and put it back: the dot returns to the middle'],
+    r_speed: ['سرعت نقطه', 'Speed of the dot'],
+    r_speed_0: ['آرام', 'Slow'], r_speed_1: ['معمولی', 'Normal'], r_speed_2: ['تند', 'Fast'],
+    r_laser_drag: ['انگشتت را روی کادر بکش تا نقطهٔ قرمز روی آن دستگاه حرکت کند.', 'Drag your finger in the box to move the red dot on that device.'],
     r_lock: ['قفل صفحه', 'Lock'],
     r_screen_off: ['خاموشی نمایشگر', 'Screen off'],
     r_sleep: ['خواب', 'Sleep'],
@@ -384,7 +410,7 @@
       return;
     }
     $('devs').innerHTML = phone + S.peers.map(function (p) {
-      var st = p.online ? esc(t('connected')) + ' · ' + ltr((p.addr || '').replace(/:\d+$/, '')) : esc(t(p.here ? 'unreachable' : 'not_here'));
+      var st = p.online ? esc(t('connected')) + ' · ' + (p.link === 'bt' ? esc(t('bt_state')) : ltr((p.addr || '').replace(/:\d+$/, ''))) : esc(t(p.here ? 'unreachable' : 'not_here'));
       var dis = p.online ? '' : ' disabled';
       var id = esc(p.id);
       return '<div class="dev' + (p.online ? '' : ' away') + '" data-peer="' + id + '">' +
@@ -503,6 +529,7 @@
   function renderNew() {
     if (!$('dlg-new').open) return;
     $('new-status').textContent = t('new_status');
+    renderNewBt();
     $('nearby').innerHTML = S.nearby.length ? S.nearby.map(function (n) {
       return '<div class="row"><span class="nm">' + esc(n.name) + ' · ' + kind(n.kind) + '</span><span class="meta">' + ltr(n.addr) + '</span>' +
         '<span class="act"><button type="button" class="btn go" data-act="pair-nearby" data-id="' + esc(n.id) + '">' + esc(t('pair_btn')) + '</button></span></div>';
@@ -516,6 +543,65 @@
         (g.shared.length ? '<p class="hint">' + esc(t('guest_shared', g.shared.join(sep()))) + '</p>' : '') +
         '<div class="line end"><button type="button" class="btn" data-act="guest-share">' + esc(t('guest_share')) + '</button><button type="button" class="btn warn" data-act="guest-stop">' + esc(t('guest_off')) + '</button></div></div>';
   }
+
+  // ------------------------------------------------------------------ Bluetooth
+  // `newVia`: the kind of connection chosen in the dialog; `list`: what the system's Bluetooth knows;
+  // `pick`: the paired device whose Bluetooth device is being chosen.
+  var BT = { newVia: 'net', list: null, busy: '', err: '', pick: null, wait: null };
+  function viaSeg(act, cur, id) {
+    return '<div class="seg" role="group">' + ['net', 'bt'].map(function (v) {
+      return '<button type="button" data-act="' + act + '" data-via="' + v + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + ' aria-pressed="' + (cur === v) + '"' + (BT.busy ? ' disabled' : '') + '>' + esc(t('via_' + v)) + '</button>';
+    }).join('') + '</div>';
+  }
+  function btReady() { return S.bt.on && S.bt.wanted; }
+  // The part both dialogs share: switching it on, then the list. `pick(d)` makes the button of a row.
+  function btBox(act) {
+    if (!S.bt.supported) return '<p class="hint">' + esc(t('bt_unsupported')) + '</p>';
+    var err = BT.err ? '<p class="hint bad">' + esc(BT.err) + '</p>' : '';
+    if (!btReady()) {
+      return '<div class="line"><button type="button" class="btn go" data-act="bt-on"' + (BT.busy ? ' disabled' : '') + '>' + esc(t(BT.busy === 'on' ? 'bt_starting' : 'bt_turn_on')) + '</button></div>' + err;
+    }
+    var rows = (BT.list || []).map(function (d) {
+      return '<div class="row"><span class="nm" dir="auto">' + esc(d.name || d.mac) + '</span><span class="meta">' + ltr(d.mac) + '</span><span class="act">' +
+        '<button type="button" class="btn go" data-act="' + act + '" data-mac="' + esc(d.mac) + '"' + (BT.busy ? ' disabled' : '') + '>' + esc(t(BT.busy === d.mac ? 'bt_connecting' : 'connect')) + '</button></span></div>';
+    }).join('');
+    return '<div class="rows">' + (rows || (BT.list ? '<p class="hint">' + esc(t('bt_none')) + '</p>' : '')) + '</div>' + err +
+      '<div class="line"><button type="button" class="btn" data-act="bt-list">' + esc(t('bt_list')) + '</button>' +
+      (A && A.btSettings ? '<button type="button" class="btn" data-act="bt-settings">' + esc(t('bt_settings')) + '</button>' : '') +
+      '<button type="button" class="btn" data-act="bt-off">' + esc(t('bt_turn_off')) + '</button></div>';
+  }
+  function renderNewBt() {
+    var bt = BT.newVia === 'bt';
+    $('new-via').innerHTML = viaSeg('new-via', BT.newVia);
+    $('new-net').hidden = bt; $('new-bt').hidden = !bt;
+    $('new-bt').innerHTML = bt ? '<ol class="steps">' + t('bt_steps').map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' + btBox('bt-pair') : '';
+  }
+  function btDraw() { renderNew(); if ($('dlg-peer').open) renderPeer(true); }
+  function btList() {
+    if (!btReady()) return Promise.resolve();
+    return call('bt_devices').then(function (l) { BT.list = l; BT.err = ''; }, function (e) { BT.list = []; BT.err = e && e.message ? e.message : String(e); }).then(btDraw);
+  }
+  function btWork(what, job) {
+    if (BT.busy) return Promise.resolve();
+    BT.busy = what; BT.err = ''; btDraw();
+    return job().catch(function (e) { BT.err = e && e.message ? e.message : String(e); })
+      .then(reload).then(function () { BT.busy = ''; btDraw(); }, function (e) { BT.busy = ''; btDraw(); throw e; });
+  }
+  // On the phone the shell owns the radio: it is given the core's door and answers with its own.
+  function btUp(ask) {
+    if (!(A && A.btStart)) return call('bt_start');
+    return call('bt_bridge').then(function (b) {
+      return new Promise(function (resolve, reject) {
+        var timer = setTimeout(function () { BT.wait = null; reject(new Error(t('bt_err_failed'))); }, 120000);
+        BT.wait = function (err, port) {
+          clearTimeout(timer); BT.wait = null;
+          if (err) reject(new Error(t('bt_err_' + err))); else resolve(port);
+        };
+        A.btStart(b.port, b.token, b.service, ask);
+      });
+    }).then(function (port) { return call('bt_bridged', { port: port }); });
+  }
+  window.dbdBt = function (err, port) { if (BT.wait) BT.wait(err, port); };
 
   function renderPhone() {
     var dlg = $('dlg-phone');
@@ -546,7 +632,12 @@
     if (!force && dlg.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     var netName = function (id) { var n = S.networks.filter(function (x) { return x.id === id; })[0]; return n ? n.name : t('net_deleted'); };
     $('peer-body').innerHTML = '<div class="dlg-head"><h2>' + esc(p.name) + '</h2>' + xBtn() + '</div>' +
-      '<p class="hint">' + kind(p.kind) + ' · ' + (p.online ? t('connected_from', ltr(p.addr)) : esc(t('unreachable'))) + ' · ' + esc(t('ident')) + ' ' + ltr(p.id.slice(0, 12)) + '</p>' +
+      '<p class="hint">' + kind(p.kind) + ' · ' + (p.online ? (p.link === 'bt' ? esc(t('connected') + ' ' + t('bt_state')) : t('connected_from', ltr(p.addr))) : esc(t('unreachable'))) + ' · ' + esc(t('ident')) + ' ' + ltr(p.id.slice(0, 12)) + '</p>' +
+      (S.bt.supported || p.via === 'bt' ? '<h3>' + esc(t('conn_type')) + '</h3>' + viaSeg('peer-via', BT.pick === p.id ? 'bt' : p.via, p.id) +
+        (BT.pick === p.id ? '<p class="hint">' + esc(t('bt_choose')) + '</p>' + btBox('peer-bt')
+          : p.via === 'bt' && !btReady() ? btBox('peer-bt') : BT.err ? '<p class="hint bad">' + esc(BT.err) + '</p>' : '') +
+        (BT.busy === 'via' ? '<p class="hint">' + esc(t('bt_connecting')) + '</p>' : '') +
+        (p.via === 'bt' || BT.pick === p.id ? '<p class="hint">' + esc(t('bt_peer_hint')) + '</p>' : '') : '') +
       '<h3>' + esc(t('accept_from_peer')) + '</h3>' + modeSeg('peer-mode', p.id, p.mode) +
       (S.me.clip && p.online ? '<h3>' + esc(t('clip')) + '</h3><div class="line">' + clipBtns(p.id) + '</div>' : '') +
       '<h3>' + esc(t('addresses')) + '</h3><div class="rows">' + (p.addrs.length ? p.addrs.map(function (a) {
@@ -665,17 +756,17 @@
     return '<button type="button" class="btn" data-act="clip-push" data-id="' + esc(id) + '">' + esc(t('clip_push')) + '</button>' +
       '<button type="button" class="btn" data-act="clip-pull" data-id="' + esc(id) + '">' + esc(t('clip_pull')) + '</button>';
   }
-  function rsend(act, x, y) {
+  function rsend(act, x, y, at) {
     var last = R.queue[R.queue.length - 1];
-    if ((act === 'move' || act === 'scroll' || act === 'laser') && last && last.act === act) { last.x += x || 0; last.y += y || 0; }
-    else R.queue.push({ act: act, x: x || 0, y: y || 0 });
+    if ((act === 'move' || act === 'scroll' || act === 'laser') && last && last.act === act) { last.x += x || 0; last.y += y || 0; if (at) last.at = at; }
+    else R.queue.push({ act: act, x: x || 0, y: y || 0, at: at });
     rpump();
   }
   function rpump() {
     if (R.busy || !R.queue.length || !R.peer) return;
     R.busy = true;
     var c = R.queue.shift();
-    call('remote', { peer: R.peer, act: c.act, x: Math.round(c.x), y: Math.round(c.y) })
+    call('remote', { peer: R.peer, act: c.act, x: Math.round(c.x), y: Math.round(c.y), at: c.at })
       .then(function () { rstatus(''); }, function (e) { R.queue = []; rstatus(e && e.message ? e.message : String(e)); })
       .then(function () { R.busy = false; rpump(); });
   }
@@ -689,10 +780,12 @@
     if (A && A.remoteMode) A.remoteMode(true);
   }
   $('dlg-remote').addEventListener('close', function () {
-    if (R.laser) { R.laser = false; rsend('laser_off'); }
+    if (R.laser) { R.laser = false; call('remote', { peer: R.peer, act: 'laser_off', x: 0, y: 0 }).catch(function () {}); }
     R.peer = null; R.queue = [];
     if (A && A.remoteMode) A.remoteMode(false);
   });
+  R.speed = 1;
+  try { var sp = localStorage.getItem('dbd-laser-speed'); if (/^[012]$/.test(sp)) R.speed = +sp; } catch (e) {}
   try { R.preview = localStorage.getItem('dbd-remote-preview') === '1'; } catch (e) {}
 
   // A picture of the other screen, renewed while it is shown, one at a time.
@@ -742,7 +835,13 @@
       body = '<div class="pad" id="rpad"><span>' + esc(t('r_pad')) + '</span></div>' +
         '<div class="rgrid two even">' + k('click', '', 'r_click') + k('rclick', '', 'r_rclick') + '</div>';
     } else if (R.tab === 'laser') {
-      body = '<div class="pad laser" id="rlaser"><span>' + esc(t(window.DeviceMotionEvent && A ? 'r_laser' : 'r_laser_drag')) + '</span></div>';
+      var turns = window.DeviceMotionEvent && A;
+      body = '<div class="pad laser" id="rlaser"><i id="rdot"></i></div>' +
+        '<p class="hint">' + esc(t(turns ? 'r_laser' : 'r_laser_drag')) + '</p>' +
+        (turns ? '<ul class="turns"><li>' + esc(t('r_turn_x')) + '</li><li>' + esc(t('r_turn_y')) + '</li><li>' + esc(t('r_turn_c')) + '</li></ul>' +
+          '<h3>' + esc(t('r_speed')) + '</h3><div class="seg" role="group">' + [0, 1, 2].map(function (n) {
+            return '<button type="button" data-act="laser-speed" data-n="' + n + '" aria-pressed="' + (R.speed === n) + '">' + esc(t('r_speed_' + n)) + '</button>';
+          }).join('') + '</div>' : '');
     } else {
       body = '<div class="rgrid three">' + k('lock', '', 'r_lock', 'tall') + k('screen_off', '', 'r_screen_off', 'tall') + k('sleep', '', 'r_sleep', 'tall warn') + '</div>' +
         '<p class="hint">' + esc(t('r_sys_hint')) + '</p>' +
@@ -757,46 +856,95 @@
       (A && A.remoteMode ? '<p class="hint">' + esc(t('r_hint_keys')) + '</p>' : '');
     renderRemote();
     if ($('rpad')) touchpad($('rpad'));
-    if ($('rlaser')) laserPad($('rlaser'));
+    if ($('rlaser')) { laserPad($('rlaser')); dotDraw(); }
     shotLoop();
   }
 
   // The laser: while a finger rests on the pad the dot shows; turning the phone or dragging moves it.
+  // The pad is a small copy of the other screen, with the dot where it is over there.
+  var DOT_W = 1920, DOT_H = 1080, dotAt = { x: 0.5, y: 0.5 };
+  function dotDraw() {
+    var m = $('rdot');
+    if (m) { m.style.left = dotAt.x * 100 + '%'; m.style.top = dotAt.y * 100 + '%'; }
+  }
+  function laserMove(dx, dy) {
+    dotAt.x = Math.max(0, Math.min(1, dotAt.x + dx / DOT_W));
+    dotAt.y = Math.max(0, Math.min(1, dotAt.y + dy / DOT_H));
+    dotDraw();
+    rsend('laser', dx, dy, [Math.round(dotAt.x * 10000), Math.round(dotAt.y * 10000)]);
+  }
+  function laserStart() {
+    R.laser = true; tilt.x = tilt.y = 0;
+    dotAt.x = dotAt.y = 0.5; dotDraw();
+    rsend('laser', 0, 0, [5000, 5000]);
+  }
+  function laserStop() { R.laser = false; rsend('laser_off'); dotAt.x = dotAt.y = 0.5; dotDraw(); }
   function laserPad(el) {
     var last = null;
     el.addEventListener('pointerdown', function (e) {
-      e.preventDefault(); el.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      if (last) return;
+      el.setPointerCapture(e.pointerId);
       last = { x: e.clientX, y: e.clientY, id: e.pointerId };
-      R.laser = true; el.classList.add('on');
-      rsend('laser', 0, 0);
+      el.classList.add('on');
+      laserStart();
     });
     el.addEventListener('pointermove', function (e) {
       if (!last || e.pointerId !== last.id) return;
       var dx = e.clientX - last.x, dy = e.clientY - last.y;
+      // A resting finger is never quite still; small shifts are not a drag.
+      if (!last.drag && dx * dx + dy * dy < 100) return;
+      last.drag = true;
       last.x = e.clientX; last.y = e.clientY;
-      rsend('laser', dx * 2.2, dy * 2.2);
+      laserMove(dx * 2.2, dy * 2.2);
     });
     function up(e) {
       if (!last || e.pointerId !== last.id) return;
-      last = null; R.laser = false; el.classList.remove('on');
-      rsend('laser_off');
+      last = null; el.classList.remove('on');
+      laserStop();
     }
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
   }
-  // Turning the phone like a remote, top edge towards the screen: a turn to the side is a rotation around
-  // the axis through the screen (alpha), a tilt up or down one around the axis across it (beta).
-  var gyro = { x: 0, y: 0 };
+  // Turning the phone moves the dot the way a laser in the hand would: turning to the left or right
+  // moves it sideways, raising or lowering the top edge moves it up or down. The gyroscope reports
+  // rates around the phone's own axes (alpha: across the screen, beta: along it, gamma: through it),
+  // so gravity is used to find which way is up; it then works however the phone is held, and
+  // rolling it in the hand does nothing.
+  var tilt = { up: null, last: 0, x: 0, y: 0 };
+  function laserSpeed() { return [26, 42, 66][R.speed]; }
+  function dotDelta(rate, up, dt, gain) {
+    // The axis that runs across the screen, as the user sees it, laid level with the ground.
+    var ang = (screen.orientation && screen.orientation.angle || 0) * Math.PI / 180;
+    var ax = [Math.cos(ang), -Math.sin(ang), 0];
+    var d = ax[0] * up[0] + ax[1] * up[1];
+    var h = [ax[0] - d * up[0], ax[1] - d * up[1], -d * up[2]], n = Math.sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]);
+    // Held on its side there is no such axis to level; the plain one is close enough.
+    if (n < 0.3) { h = ax; n = 1; }
+    var yaw = rate[0] * up[0] + rate[1] * up[1] + rate[2] * up[2];
+    var pitch = (rate[0] * h[0] + rate[1] * h[1] + rate[2] * h[2]) / n;
+    // The trembling of a still hand is damped; a real turn is not.
+    var v = Math.sqrt(yaw * yaw + pitch * pitch), soft = Math.min(1, v / 4);
+    return { x: -yaw * dt * gain * soft, y: -pitch * dt * gain * soft };
+  }
   window.addEventListener('devicemotion', function (e) {
-    var r = e.rotationRate;
-    if (!R.laser || !r || r.alpha == null) return;
-    var dt = e.interval > 1 ? e.interval / 1000 : (e.interval || 0.016);
-    gyro.x += -r.alpha * dt * 28; gyro.y += -r.beta * dt * 28;
-    if (Math.abs(gyro.x) >= 1 || Math.abs(gyro.y) >= 1) {
-      var x = Math.round(gyro.x), y = Math.round(gyro.y);
-      gyro.x -= x; gyro.y -= y;
-      rsend('laser', x, y);
+    var r = e.rotationRate, g = e.accelerationIncludingGravity;
+    if (!R.peer || R.tab !== 'laser' || !r || r.alpha == null || !g || g.x == null) return;
+    var len = Math.sqrt(g.x * g.x + g.y * g.y + g.z * g.z);
+    if (len > 4) {
+      var now = [g.x / len, g.y / len, g.z / len];
+      if (!tilt.up) tilt.up = now;
+      var m = tilt.up.map(function (v, i) { return v * 0.9 + now[i] * 0.1; });
+      var ml = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+      if (ml > 0.1) tilt.up = [m[0] / ml, m[1] / ml, m[2] / ml];
     }
+    var dt = Math.min(0.1, Math.max(0, (e.timeStamp - tilt.last) / 1000));
+    tilt.last = e.timeStamp;
+    if (!R.laser || !tilt.up) return;
+    var d = dotDelta([r.alpha, r.beta, r.gamma], tilt.up, dt, laserSpeed());
+    tilt.x += d.x; tilt.y += d.y;
+    var x = Math.trunc(tilt.x), y = Math.trunc(tilt.y);
+    if (x || y) { tilt.x -= x; tilt.y -= y; laserMove(x, y); }
   });
 
   // A key held down repeats, as on a keyboard: for scrolling and for the volume.
@@ -825,6 +973,9 @@
     // Enter or Space on a focused key, for a keyboard user.
     body.addEventListener('click', function (e) { var b = e.target.closest('[data-rk]'); if (b && e.detail === 0) rsend(b.dataset.rk); });
   })();
+
+  // Holding a finger on the remote must not select its text or open the copy menu.
+  ['contextmenu', 'selectstart'].forEach(function (n) { $('dlg-remote').addEventListener(n, function (e) { e.preventDefault(); }); });
 
   function touchpad(el) {
     var pts = {}, start = null, moved = 0, two = false, scrollAcc = 0;
@@ -992,7 +1143,7 @@
   // ------------------------------------------------------------------ actions
   var ACTS = {
     'lang': function () { return call('set_lang', { lang: lang === 'en' ? 'fa' : 'en' }).then(reload); },
-    'newconn': function () { $('dlg-new').showModal(); renderNew(); return call('pairing_open', { secs: 300 }); },
+    'newconn': function () { BT.err = ''; $('dlg-new').showModal(); renderNew(); return call('pairing_open', { secs: 300 }); },
     'settings': openSettings,
     'save-net': function () { openNet('', true); },
     'net': function (d) { openNet(d.id, false); },
@@ -1068,7 +1219,23 @@
     'guest-start': function () { return call('guest_start'); },
     'guest-stop': function () { if ($('dlg-phone').open) $('dlg-phone').close(); return call('guest_stop'); },
     'guest-share': function () { return pick(false).then(function (p) { if (p.length) return call('guest_share', { paths: p }); }); },
-    'peer': function (d) { peerOpen = d.id; renderPeer(true); },
+    'new-via': function (d) { BT.newVia = d.via; BT.err = ''; renderNew(); if (d.via === 'bt') return btList(); },
+    'bt-on': function () { return btWork('on', function () { return btUp(true); }).then(btList); },
+    'bt-off': function () { if (A && A.btStop) A.btStop(); return call('bt_stop').then(reload).then(btDraw); },
+    'bt-list': function () { return btList(); },
+    'bt-settings': function () { A.btSettings(); },
+    'bt-pair': function (d) { return btWork(d.mac, function () { return call('pair_bt', { mac: d.mac }); }); },
+    'peer-via': function (d) {
+      var p = S.peers.filter(function (x) { return x.id === d.id; })[0];
+      BT.err = ''; BT.pick = null;
+      // Without Bluetooth on here, or without knowing which device this is, that comes first.
+      if (d.via === 'bt' && (!btReady() || !p.bt)) { BT.pick = d.id; renderPeer(true); return btList(); }
+      return btWork('via', function () { return call('set_peer_via', { id: d.id, via: d.via }); });
+    },
+    'peer-bt': function (d) {
+      return btWork(d.mac, function () { return call('set_peer_via', { id: peerOpen, via: 'bt', mac: d.mac }).then(function () { BT.pick = null; }); });
+    },
+    'peer': function (d) { BT.pick = null; BT.err = ''; peerOpen = d.id; renderPeer(true); },
     'remote': function (d) { openRemote(d.id); },
     'remote-preview': function () {
       R.preview = !R.preview;
@@ -1078,6 +1245,7 @@
     'clip-push': function (d) { return call('clip_push', { peer: d.id }).then(function () { toast(t('clip_pushed')); }); },
     'clip-pull': function (d) { return call('clip_pull', { peer: d.id }).then(function () { toast(t('clip_pulled')); }); },
     'photo': function (d) { A.takePhoto(d.id); },
+    'laser-speed': function (d) { R.speed = +d.n; try { localStorage.setItem('dbd-laser-speed', d.n); } catch (e) {} drawRemote(); },
     'remote-tab': function (d) { R.tab = d.tab; try { localStorage.setItem('dbd-remote-tab', d.tab); } catch (e) {} drawRemote(); },
     'peer-mode': function (d) { return call('set_peer_mode', { id: d.id, mode: d.mode }).then(reload).then(function () { renderPeer(true); }); },
     'addr-add': function (d) {
@@ -1149,7 +1317,11 @@
   }
 
   listen(onEvent);
-  reload().then(function () { run(Promise.resolve().then(takeShared)); }, function (e) {
+  reload().then(function () {
+    run(Promise.resolve().then(takeShared));
+    // Bluetooth was left on: it comes back without a question, if the phone allows it right now.
+    if (A && A.btStart && S.bt.wanted && !S.bt.on) btUp(false).catch(function () {});
+  }, function (e) {
     document.querySelector('main').innerHTML = '<p class="empty" style="margin:24px">' + esc(t('no_core', e.message)) + '</p>';
   });
 })();

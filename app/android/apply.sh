@@ -8,6 +8,7 @@ manifest="$gen/src/main/AndroidManifest.xml"
 
 activity="$(find "$gen/src/main" -name MainActivity.kt | head -n 1)"
 cp "$here/MainActivity.kt" "$activity"
+cp "$here/Bt.kt" "$(dirname "$activity")/Bt.kt"
 cp "$here/file_paths.xml" "$gen/src/main/res/xml/file_paths.xml"
 cp "$here/dastbedast.pro" "$gen/dastbedast.pro"
 
@@ -25,6 +26,23 @@ permissions = '''    <!-- Lets the user choose any folder of the phone for recei
 '''
 assert "<application" in text
 text = text.replace("    <application", permissions + "\n    <application\n        android:requestLegacyExternalStorage=\"true\"", 1)
+open(path, "w", encoding="utf-8").write(text)
+PY
+fi
+
+if ! grep -q BLUETOOTH_CONNECT "$manifest"; then
+  python3 - "$manifest" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+permissions = '''    <!-- Connecting to the user's other devices over Bluetooth. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+'''
+assert "    <application" in text
+text = text.replace("    <application", permissions + "\n    <application", 1)
 open(path, "w", encoding="utf-8").write(text)
 PY
 fi

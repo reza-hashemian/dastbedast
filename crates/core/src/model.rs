@@ -33,6 +33,12 @@ pub struct Peer {
     pub accept_mode: Option<String>,
     #[serde(default)]
     pub addrs: Vec<PeerAddr>,
+    /// How this device is reached: "bt" for Bluetooth, anything else for the network.
+    #[serde(default)]
+    pub via: String,
+    /// Its Bluetooth address, once known.
+    #[serde(default)]
+    pub bt: Option<String>,
     #[serde(default)]
     pub paired_at: u64,
 }
@@ -120,6 +126,8 @@ pub struct Config {
     pub always_on: bool,
     /// Paired devices may use this one's keyboard and pointer as a remote control.
     pub remote_on: bool,
+    /// This device can be reached over Bluetooth, and calls others over it.
+    pub bt_on: bool,
     pub networks: Vec<Network>,
     pub peers: Vec<Peer>,
     pub inbox: Vec<InboxItem>,
@@ -143,6 +151,7 @@ impl Default for Config {
             auto_max: 5 << 30,
             always_on: false,
             remote_on: true,
+            bt_on: false,
             networks: vec![],
             peers: vec![],
             inbox: vec![],
